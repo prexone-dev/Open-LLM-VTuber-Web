@@ -100,6 +100,19 @@ export function atSpeechEnd(
   return loudEnough(loudestDb, thresholdDb) ? 'send' : 'drop';
 }
 
+/**
+ * The threshold that decides a stretch, given whether voice ID judges it. While voice ID is
+ * on and Virgil is talking, nothing is dropped for being quiet: voice ID decides on the
+ * server, and refuses Virgil's own voice and any other voice as it always has. His word,
+ * 2026-11-18: a stretch held back as below the threshold while Virgil talked was him, he
+ * said - his voice reaches the page quieter exactly while Virgil plays, so the
+ * threshold was dropping his interruptions before voice ID could hear them. Virgil quiet,
+ * or voice ID off: his threshold, as before.
+ */
+export function thresholdFor(thresholdDb: unknown, voiceIdJudges: boolean): unknown {
+  return voiceIdJudges ? VOICE_THRESHOLD_OFF : thresholdDb;
+}
+
 /** The meter's scale, like Discord's input sensitivity bar: quietest to loudest shown. */
 export const METER_MIN_DB = VOICE_THRESHOLD_OFF;
 export const METER_MAX_DB = 0;

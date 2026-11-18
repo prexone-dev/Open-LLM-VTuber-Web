@@ -126,3 +126,20 @@ test('a short pause inside his speech is kept', () => {
   const audio = joined(him, pause, him);
   assert.equal(gatedAudio(audio, THRESHOLD), audio);
 });
+
+// 2026-11-18: his speech held back while Virgil talked was him. While voice ID judges,
+// the threshold decides nothing: voice ID does.
+import { thresholdFor } from '../../src/renderer/src/services/voice-gate.ts';
+
+test('while voice ID judges, quiet speech is sent, not dropped or cut', () => {
+  const quiet = tone(0.02, 16000);
+  const threshold = thresholdFor(THRESHOLD, true);
+  assert.equal(atSpeechEnd(true, levelDb(quiet), threshold), 'send');
+  assert.equal(gatedAudio(quiet, threshold).length, quiet.length);
+});
+
+test('voice ID not judging: his threshold applies as before', () => {
+  assert.equal(thresholdFor(THRESHOLD, false), THRESHOLD);
+  assert.equal(atSpeechEnd(false, ECHO, thresholdFor(THRESHOLD, false)), 'drop');
+  assert.equal(atSpeechEnd(true, ECHO, thresholdFor(THRESHOLD, false)), 'drop');
+});

@@ -14,7 +14,7 @@ import { useLocalStorage } from '@/hooks/utils/use-local-storage';
 import { toaster } from '@/components/ui/toaster';
 import {
   LoudnessTracker, MIN_GATED_SAMPLES, atRealStart, atSpeechEnd, gatedAudio,
-  grewLoudEnough, levelDb, thresholdInForce, VOICE_THRESHOLD_OFF,
+  grewLoudEnough, levelDb, thresholdFor, thresholdInForce, VOICE_THRESHOLD_OFF,
 } from '@/services/voice-gate';
 import { addressFor, pageLocation } from '@/services/server-address';
 import { joinedSamples, LEARN_SECONDS } from '@/services/voice-id';
@@ -406,6 +406,11 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
     // Don't change state here - wait for onSpeechRealStart
   }, []);
 
+  /** Whether voice ID judges this stretch: it is on, and Virgil was talking when it began. */
+  const voiceIdJudgesRef = () => (
+    voiceIdActiveRef.current && previousAiStateRef.current === 'thinking-speaking'
+  );
+
   /**
    * Handle real speech start event (confirmed speech)
    */
@@ -449,10 +454,12 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
     if (frame) liveLevelRef.current = { db: levelDb(frame), at: performance.now() };
     if (isProcessingRef.current && frame) {
       loudnessRef.current.add(frame);
+      // While voice ID judges (on, and Virgil talking), the start of his speech is sent
+      // to be checked however quiet it is: the threshold no longer decides it.
       const check = probeRef.current.add(frame, atSpeechEnd(
         true,
         loudnessRef.current.loudest,
-        settingsRef.current.voiceThresholdDb,
+        thresholdFor(settingsRef.current.voiceThresholdDb, voiceIdJudgesRef()),
       ) === 'send');
       if (check) {
         console.log(check.again
@@ -489,14 +496,17 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
     setLastHeardDb(loudest);
     // Only the sound as loud as the threshold, and a margin round it, is sent: the rest of
     // the stretch is Virgil's own voice from the speakers (2026-10-28, "its eye candy").
-    const audio = gatedAudio(whole, settingsRef.current.voiceThresholdDb);
+    // While voice ID judges, nothing is cut or dropped for being quiet: the whole stretch
+    // goes to the server, which takes Virgil's own voice out and decides (2026-11-18).
+    const threshold = thresholdFor(settingsRef.current.voiceThresholdDb, voiceIdJudgesRef());
+    const audio = gatedAudio(whole, threshold);
     if (audio.length !== whole.length) {
       console.log(`Voice threshold cut ${((whole.length - audio.length) / 16000).toFixed(1)} s of quieter sound`);
     }
     if (atSpeechEnd(
       previousAiStateRef.current === 'thinking-speaking',
       loudnessRef.current.loudest,
-      settingsRef.current.voiceThresholdDb,
+      threshold,
     ) === 'drop' || (audio !== whole && audio.length < MIN_GATED_SAMPLES)) {
       // Sound from the speakers, by the voice threshold: never sent, never answered. The
       // page goes back to what it was doing (it may have shown 'listening').

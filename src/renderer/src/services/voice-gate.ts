@@ -108,9 +108,27 @@ export function atSpeechEnd(
  * said - his voice reaches the page quieter exactly while Virgil plays, so the
  * threshold was dropping his interruptions before voice ID could hear them. Virgil quiet,
  * or voice ID off: his threshold, as before.
+ *
+ * Only while the server knows Virgil's own voice (`virgilKnown`, Virgil OLV7-16,
+ * 2026-11-19): voice ID tells Virgil's echo from him by that print alone, and at a server
+ * start it can be missing for a while (on 2026-11-18 at 21:02 it was made 16 s late). Until
+ * it is made, his threshold stands while Virgil talks, so Virgil's echo cannot cut it off.
  */
-export function thresholdFor(thresholdDb: unknown, voiceIdJudges: boolean): unknown {
-  return voiceIdJudges ? VOICE_THRESHOLD_OFF : thresholdDb;
+export function thresholdFor(
+  thresholdDb: unknown,
+  voiceIdJudges: boolean,
+  virgilKnown: boolean,
+): unknown {
+  return voiceIdJudges && virgilKnown ? VOICE_THRESHOLD_OFF : thresholdDb;
+}
+
+/**
+ * Whether the server knows Virgil's own voice, from a message's `virgil_known`. Only a
+ * plain `false` says no: a server from before 2026-11-19 sends nothing, and the page then
+ * behaves as it did with it (voice ID judges while Virgil talks).
+ */
+export function virgilKnownFrom(value: unknown): boolean {
+  return value !== false;
 }
 
 /** The meter's scale, like Discord's input sensitivity bar: quietest to loudest shown. */

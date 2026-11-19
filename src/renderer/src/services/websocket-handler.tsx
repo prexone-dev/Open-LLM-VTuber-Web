@@ -48,6 +48,7 @@ function WebSocketHandler({ children }: { children: React.ReactNode }) {
   const { setSelfUid, setGroupMembers, setIsOwner } = useGroup();
   const {
     startMic, stopMic, autoStartMicOnConvEnd, noteVoiceIdVerdict, noteVoiceProbeDone,
+    noteVoiceIdState,
   } = useVAD();
   const autoStartMicOnConvEndRef = useRef(autoStartMicOnConvEnd);
   const { interrupt } = useInterrupt();
@@ -303,6 +304,15 @@ function WebSocketHandler({ children }: { children: React.ReactNode }) {
           stopped: typeof (message as { stopped?: boolean }).stopped === 'boolean'
             ? (message as { stopped?: boolean }).stopped
             : undefined,
+          // Whether the server knows Virgil's own voice (Virgil OLV7-16, 2026-11-19).
+          virgilKnown: (message as { virgil_known?: unknown }).virgil_known,
+        });
+        break;
+      case 'voice-id-state':
+        // Voice ID's state, at connection and when Virgil's own voice is made (2026-11-19).
+        noteVoiceIdState({
+          active: (message as { active?: unknown }).active,
+          virgilKnown: (message as { virgil_known?: unknown }).virgil_known,
         });
         break;
       case 'voice-probe-done':

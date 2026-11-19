@@ -14,7 +14,7 @@ import { useLocalStorage } from '@/hooks/utils/use-local-storage';
 import { toaster } from '@/components/ui/toaster';
 import {
   LoudnessTracker, MIN_GATED_SAMPLES, atRealStart, atSpeechEnd, gatedAudio,
-  grewLoudEnough, levelDb, thresholdFor, thresholdInForce, VOICE_THRESHOLD_OFF,
+  grewLoudEnough, levelDb, thresholdFor, thresholdInForce, virgilKnownFrom, VOICE_THRESHOLD_OFF,
 } from '@/services/voice-gate';
 import { addressFor, pageLocation } from '@/services/server-address';
 import { joinedSamples, LEARN_SECONDS } from '@/services/voice-id';
@@ -118,8 +118,11 @@ interface VADState {
   /** The server's verdict on a stretch (from the connection handler). */
   noteVoiceIdVerdict: (verdict: {
     allowed: boolean; score: number | null; why: string; active?: boolean; probe?: boolean;
-    stopped?: boolean;
+    stopped?: boolean; virgilKnown?: unknown;
   }) => void;
+
+  /** Voice ID's state, told by the server at connection and when it changes. */
+  noteVoiceIdState: (state: { active?: unknown; virgilKnown?: unknown }) => void;
 
   /** The server answered an early voice check that was not his (`voice-probe-done`). */
   noteVoiceProbeDone: () => void;
@@ -241,6 +244,9 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
     lastAllowed: null,
   });
   const voiceIdActiveRef = useRef(false);
+  // Whether the server knows Virgil's own voice (Virgil OLV7-16, 2026-11-19): until it does,
+  // voice ID cannot tell Virgil's echo from him, so the threshold stands while Virgil talks.
+  const virgilKnownRef = useRef(false);
   // The early voice check (Virgil, 2026-10-13): the first moments of his speech while Virgil
   // talks are sent on their own, so Virgil stops when he starts, not when he finishes.
   const probeRef = useRef(new VoiceProbe());
@@ -253,6 +259,7 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
       if (!reply.ok) return;
       const status = await reply.json();
       voiceIdActiveRef.current = Boolean(status.enabled && status.model && status.learned);
+      virgilKnownRef.current = virgilKnownFrom(status.virgil_known);
       setVoiceId((prev) => ({
         ...prev,
         enabled: Boolean(status.enabled),
@@ -309,10 +316,11 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
   const noteVoiceIdVerdict = useCallback(
     (verdict: {
       allowed: boolean; score: number | null; why: string; active?: boolean; probe?: boolean;
-      stopped?: boolean;
+      stopped?: boolean; virgilKnown?: unknown;
     }) => {
       // The server is the only judge of whether voice ID is on.
       if (typeof verdict.active === 'boolean') voiceIdActiveRef.current = verdict.active;
+      virgilKnownRef.current = virgilKnownFrom(verdict.virgilKnown);
       setVoiceId((prev) => ({ ...prev, lastScore: verdict.score, lastAllowed: verdict.allowed }));
       if (verdict.probe && probeRef.current.verdict(verdict.allowed)) {
         // His voice, heard early: Virgil stops now. When the server stopped a running reply it
@@ -329,6 +337,16 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
   );
   // Not his, or not judged: the next check of the stretch may go (2026-11-06).
   const noteVoiceProbeDone = useCallback(() => probeRef.current.answered(), []);
+
+  const noteVoiceIdState = useCallback(
+    (state: { active?: unknown; virgilKnown?: unknown }) => {
+      // Told at every connection: a page that reconnects to a server just restarted would
+      // otherwise keep its idea from before, while Virgil's own voice may not be known yet.
+      if (typeof state.active === 'boolean') voiceIdActiveRef.current = state.active;
+      virgilKnownRef.current = virgilKnownFrom(state.virgilKnown);
+    },
+    [],
+  );
   // Every frame's level, for the live meter (Virgil, 2026-10-12: "a reactive sound
   // threshold bar like discord has"). A ref, not state: frames arrive ~30 times a second.
   const liveLevelRef = useRef<{ db: number; at: number } | null>(null);
@@ -459,7 +477,7 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
       const check = probeRef.current.add(frame, atSpeechEnd(
         true,
         loudnessRef.current.loudest,
-        thresholdFor(settingsRef.current.voiceThresholdDb, voiceIdJudgesRef()),
+        thresholdFor(settingsRef.current.voiceThresholdDb, voiceIdJudgesRef(), virgilKnownRef.current),
       ) === 'send');
       if (check) {
         console.log(check.again
@@ -498,7 +516,7 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
     // the stretch is Virgil's own voice from the speakers (2026-10-28, "its eye candy").
     // While voice ID judges, nothing is cut or dropped for being quiet: the whole stretch
     // goes to the server, which takes Virgil's own voice out and decides (2026-11-18).
-    const threshold = thresholdFor(settingsRef.current.voiceThresholdDb, voiceIdJudgesRef());
+    const threshold = thresholdFor(settingsRef.current.voiceThresholdDb, voiceIdJudgesRef(), virgilKnownRef.current);
     const audio = gatedAudio(whole, threshold);
     if (audio.length !== whole.length) {
       console.log(`Voice threshold cut ${((whole.length - audio.length) / 16000).toFixed(1)} s of quieter sound`);
@@ -747,6 +765,7 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
       cancelLearningVoice,
       noteVoiceIdVerdict,
       noteVoiceProbeDone,
+      noteVoiceIdState,
     }),
     [
       autoStopMic,
@@ -765,6 +784,7 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
       cancelLearningVoice,
       noteVoiceIdVerdict,
       noteVoiceProbeDone,
+      noteVoiceIdState,
     ],
   );
 

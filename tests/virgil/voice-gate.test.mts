@@ -129,17 +129,37 @@ test('a short pause inside his speech is kept', () => {
 
 // 2026-11-18: his speech held back while Virgil talked was him. While voice ID judges,
 // the threshold decides nothing: voice ID does.
-import { thresholdFor } from '../../src/renderer/src/services/voice-gate.ts';
+import { thresholdFor, virgilKnownFrom } from '../../src/renderer/src/services/voice-gate.ts';
 
 test('while voice ID judges, quiet speech is sent, not dropped or cut', () => {
   const quiet = tone(0.02, 16000);
-  const threshold = thresholdFor(THRESHOLD, true);
+  const threshold = thresholdFor(THRESHOLD, true, true);
   assert.equal(atSpeechEnd(true, levelDb(quiet), threshold), 'send');
   assert.equal(gatedAudio(quiet, threshold).length, quiet.length);
 });
 
 test('voice ID not judging: his threshold applies as before', () => {
-  assert.equal(thresholdFor(THRESHOLD, false), THRESHOLD);
-  assert.equal(atSpeechEnd(false, ECHO, thresholdFor(THRESHOLD, false)), 'drop');
-  assert.equal(atSpeechEnd(true, ECHO, thresholdFor(THRESHOLD, false)), 'drop');
+  assert.equal(thresholdFor(THRESHOLD, false, true), THRESHOLD);
+  assert.equal(atSpeechEnd(false, ECHO, thresholdFor(THRESHOLD, false, true)), 'drop');
+  assert.equal(atSpeechEnd(true, ECHO, thresholdFor(THRESHOLD, false, true)), 'drop');
+});
+
+// 2026-11-19 (Virgil OLV7-16): voice ID tells Virgil's echo from him only by Virgil's own
+// voice print; at a server start it can be missing for a while. Until the server says it
+// is made, his threshold stands while Virgil talks, and Virgil's echo cannot cut it off.
+test("voice ID judging but Virgil's own voice not known: his threshold stands", () => {
+  const echo = tone(0.02, 16000);
+  const threshold = thresholdFor(THRESHOLD, true, false);
+  assert.equal(threshold, THRESHOLD);
+  assert.equal(atSpeechEnd(true, levelDb(echo), threshold), 'drop');
+  assert.equal(gatedAudio(echo, threshold).length, 0);
+  // His own voice, loud and near, still goes through to voice ID.
+  assert.equal(atSpeechEnd(true, HIM, threshold), 'send');
+});
+
+test("only a plain false from the server says Virgil's voice is not known", () => {
+  assert.equal(virgilKnownFrom(false), false);
+  assert.equal(virgilKnownFrom(true), true);
+  // An older server says nothing: the page behaves as it did with it.
+  assert.equal(virgilKnownFrom(undefined), true);
 });

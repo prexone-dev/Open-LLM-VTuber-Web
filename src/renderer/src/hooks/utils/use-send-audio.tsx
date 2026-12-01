@@ -68,6 +68,12 @@ export function useSendAudio() {
     sendMessage({ type: "speech-start" });
   }, [sendMessage]);
 
+  // A break inside his sentence (Virgil OLV7-62 Layer 1 (d), 2026-12-01): the robot body nods
+  // at it while he goes on. Never audio, never a turn, never a stop (services/pause-nod.ts).
+  const sendSpeechPause = useCallback(() => {
+    sendMessage({ type: "speech-pause" });
+  }, [sendMessage]);
+
   // What the browser did to his microphone (Virgil OLV7-16, 2026-11-13): sent once each
   // time the microphone starts. Switches and numbers only (services/mic-report.ts).
   const reportMic = useCallback((report: MicReport | null) => {
@@ -79,6 +85,7 @@ export function useSendAudio() {
     sendVoiceProbe,
     reportHeldBack,
     sendSpeechStart,
+    sendSpeechPause,
     reportMic,
   };
 }

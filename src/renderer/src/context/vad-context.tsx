@@ -19,6 +19,7 @@ import {
 import { addressFor, pageLocation } from '@/services/server-address';
 import { joinedSamples, LEARN_SECONDS } from '@/services/voice-id';
 import { VoiceProbe } from '@/services/voice-probe';
+import { PauseWatch } from '@/services/pause-nod';
 import { micReport } from '@/services/mic-report';
 
 /** Frames of 32 ms the VAD must hear as speech before it is speech: 4 is 128 ms, one
@@ -205,7 +206,7 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
   // External hooks and contexts
   const { interrupt } = useInterrupt();
   const {
-    sendAudioPartition, sendVoiceProbe, reportHeldBack, sendSpeechStart, reportMic,
+    sendAudioPartition, sendVoiceProbe, reportHeldBack, sendSpeechStart, sendSpeechPause, reportMic,
   } = useSendAudio();
   const { setSubtitleText } = useContext(SubtitleContext)!;
   const { aiState, setAiState } = useContext(AiStateContext)!;
@@ -216,6 +217,7 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
   const sendVoiceProbeRef = useRef(sendVoiceProbe);
   const reportHeldBackRef = useRef(reportHeldBack);
   const sendSpeechStartRef = useRef(sendSpeechStart);
+  const sendSpeechPauseRef = useRef(sendSpeechPause);
   const aiStateRef = useRef<AiState>(aiState);
   const setSubtitleTextRef = useRef(setSubtitleText);
   const setAiStateRef = useRef(setAiState);
@@ -250,6 +252,8 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
   // The early voice check (Virgil, 2026-10-13): the first moments of his speech while Virgil
   // talks are sent on their own, so Virgil stops when he starts, not when he finishes.
   const probeRef = useRef(new VoiceProbe());
+  // A break inside his sentence, for the body to nod at (Virgil OLV7-62 Layer 1 (d)).
+  const pauseRef = useRef(new PauseWatch());
   const learningRef = useRef<Float32Array[] | null>(null);
   const serverBase = useMemo(() => addressFor(pageLocation(), import.meta.env.DEV).baseUrl, []);
 
@@ -376,7 +380,8 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
     sendVoiceProbeRef.current = sendVoiceProbe;
     reportHeldBackRef.current = reportHeldBack;
     sendSpeechStartRef.current = sendSpeechStart;
-  }, [sendVoiceProbe, reportHeldBack, sendSpeechStart]);
+    sendSpeechPauseRef.current = sendSpeechPause;
+  }, [sendVoiceProbe, reportHeldBack, sendSpeechStart, sendSpeechPause]);
 
   useEffect(() => {
     setSubtitleTextRef.current = setSubtitleText;
@@ -416,6 +421,10 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
     isProcessingRef.current = true;
     loudnessRef.current.reset();
     heldBackRef.current = false;
+    pauseRef.current = new PauseWatch(
+      settingsRef.current.positiveSpeechThreshold / 100,
+      settingsRef.current.negativeSpeechThreshold / 100,
+    );
     // Checked early only while voice ID decides and Virgil is talking; otherwise the page
     // cuts Virgil off itself at the real start, as before.
     probeRef.current.start(
@@ -497,6 +506,17 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
         interruptRef.current();
         setAiStateRef.current('listening');
       }
+    }
+    // A break inside his sentence: the body nods at it (Virgil OLV7-62 Layer 1 (d)). Only in a
+    // stretch the page let through as his - not one held back as Virgil's own voice unless the
+    // server has since said it is his. The server's body also nods only while it is leaning in
+    // to him, so a stretch it never heard as his is never nodded at.
+    if (
+      isProcessingRef.current
+      && pauseRef.current.add(probs.isSpeech, (frame?.length ?? 512) / 16000)
+      && (!heldBackRef.current || probeRef.current.confirmed)
+    ) {
+      sendSpeechPauseRef.current();
     }
     if (probs.isSpeech > previousTriggeredProbabilityRef.current) {
       setPreviousTriggeredProbability(probs.isSpeech);

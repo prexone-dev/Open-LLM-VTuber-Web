@@ -10,6 +10,7 @@ import { audioTaskQueue } from '@/utils/task-queue';
 import { audioManager } from '@/utils/audio-manager';
 import { playOrHold, voiceUnlock } from '@/services/voice-unlock';
 import { hiddenPlay } from '@/services/hidden-play';
+import { helperMic } from '@/services/helper-mic';
 import { toaster } from '@/components/ui/toaster';
 import { useWebSocket } from '@/context/websocket-context';
 import { DisplayText } from '@/services/websocket-service';
@@ -27,6 +28,8 @@ interface AudioTaskOptions {
   expressions?: string[] | number[] | null
   speaker_uid?: string
   forwarded?: boolean
+  /** The server's id for this sentence: Virgil's ear on the Mac plays it by id (OLV1-39). */
+  audioId?: string
 }
 
 /**
@@ -82,7 +85,9 @@ export const useAudioTask = () => {
       return;
     }
 
-    const { audioBase64, displayText, expressions, forwarded } = options;
+    const {
+      audioBase64, displayText, expressions, forwarded, audioId,
+    } = options;
 
     // Update display text
     if (displayText) {
@@ -150,6 +155,10 @@ export const useAudioTask = () => {
 
         // Setup audio element
         const audio = new Audio(audioDataUrl);
+        // Virgil's ear on the Mac plays it aloud (OLV1-39): here it plays muted, for its
+        // timing and the mouth, and the ear is told the moment it begins.
+        const helperPlays = helperMic.on && Boolean(audioId);
+        audio.muted = helperPlays;
 
         // Register with global audio manager IMMEDIATELY after creating audio
         // A stop ends this sentence's task at once (cleanup is defined below and runs once).
@@ -233,6 +242,7 @@ export const useAudioTask = () => {
             onPlaying: () => {
               heldToken = null;
               countStarted();
+              if (helperPlays) sendMessage({ type: 'helper-play', audio_id: audioId });
               startLipSync();
             },
             onHeld: (token) => {

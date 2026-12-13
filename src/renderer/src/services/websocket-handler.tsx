@@ -24,6 +24,7 @@ import { useBrowser } from '@/context/browser-context';
 import { lacksModel } from '@/services/reconnect';
 import { hiddenPlay } from '@/services/hidden-play';
 import { pageLocation, usableFromHere } from '@/services/server-address';
+import { helperMic } from '@/services/helper-mic';
 
 /** How many sessions in a row may come up without a model before the page stops leaving them. */
 const MAX_MODEL_RETRIES = 3;
@@ -194,6 +195,8 @@ function WebSocketHandler({ children }: { children: React.ReactNode }) {
             displayText: message.display_text || null,
             expressions: message.actions?.expressions || null,
             forwarded: message.forwarded || false,
+            // For Virgil's ear on the Mac to play it (OLV1-39).
+            audioId: (message as { audio_id?: string }).audio_id,
           });
         }
         break;
@@ -314,6 +317,11 @@ function WebSocketHandler({ children }: { children: React.ReactNode }) {
           active: (message as { active?: unknown }).active,
           virgilKnown: (message as { virgil_known?: unknown }).virgil_known,
         });
+        break;
+      case 'mic-helper':
+        // Virgil's ear on the Mac serves this page, or stopped (OLV1-39).
+        console.log('Virgil ear:', message);
+        helperMic.note(message as { on?: unknown; rate?: unknown });
         break;
       case 'voice-probe-done':
         // An early voice check that was not his is answered: the next may go (Virgil, 2026-11-06).

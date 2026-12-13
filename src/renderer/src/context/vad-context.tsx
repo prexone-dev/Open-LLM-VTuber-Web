@@ -21,6 +21,8 @@ import { joinedSamples, LEARN_SECONDS } from '@/services/voice-id';
 import { VoiceProbe } from '@/services/voice-probe';
 import { PauseWatch } from '@/services/pause-nod';
 import { micReport } from '@/services/mic-report';
+import { helperMic } from '@/services/helper-mic';
+import { HelperVAD } from '@/services/helper-vad';
 
 /** Frames of 32 ms the VAD must hear as speech before it is speech: 4 is 128 ms, one
  * short word ("stop"). See initVAD. */
@@ -172,7 +174,8 @@ export const VADContext = createContext<VADState | null>(null);
 export function VADProvider({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation();
   // Refs for VAD instance and state
-  const vadRef = useRef<MicVAD | null>(null);
+  // MicVAD listens to the browser's microphone; HelperVAD to Virgil's ear on the Mac (OLV1-39).
+  const vadRef = useRef<MicVAD | HelperVAD | null>(null);
   const previousTriggeredProbabilityRef = useRef(0);
   const previousAiStateRef = useRef<AiState>('idle');
 
@@ -637,6 +640,17 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // The helper starting or stopping serving this page changes where it listens: a running
+  // microphone is started again on the other source at once (OLV1-39).
+  useEffect(() => helperMic.onChange(() => {
+    if (vadRef.current || initPromiseRef.current) {
+      stopMic();
+      setTimeout(() => {
+        startMic();
+      }, 50);
+    }
+  }), []);
+
   // Starting the mic is slow (the model loads first). Two starts that overlap
   // used to build two VADs, keep one in vadRef and leave the other listening
   // after the mic was switched off - the icon red and the mic still live.
@@ -650,7 +664,10 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
    */
   const initVAD = async (): Promise<boolean> => {
     const generation = micGenerationRef.current;
-    const newVAD = await MicVAD.new({
+    // Virgil's ear on the Mac serves this page (OLV1-39): listen to it, and open no
+    // microphone here - Safari's would turn his other sound down.
+    const fromHelper = helperMic.on;
+    const options = {
       model: "v5",
       preSpeechPadFrames: 20,
       positiveSpeechThreshold: settings.positiveSpeechThreshold / 100,
@@ -669,7 +686,8 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
       onFrameProcessed: handleFrameProcessed,
       onSpeechEnd: handleSpeechEnd,
       onVADMisfire: handleVADMisfire,
-    });
+    } as const;
+    const newVAD = fromHelper ? await HelperVAD.new(options) : await MicVAD.new(options);
 
     if (generation !== micGenerationRef.current || vadRef.current) {
       newVAD.destroy();
@@ -679,8 +697,12 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
     newVAD.start();
     // What the browser actually applied to the microphone, for the server's log (OLV7-16).
     // (The library keeps its stream private; it is the one it opened, read only.)
-    const micStream = (newVAD as unknown as { stream?: MediaStream }).stream;
-    reportMic(micReport(micStream?.getAudioTracks?.()[0], navigator.userAgent));
+    if (fromHelper) {
+      reportMic({ ...micReport(undefined, navigator.userAgent), source: 'virgil-ear' });
+    } else {
+      const micStream = (newVAD as unknown as { stream?: MediaStream }).stream;
+      reportMic(micReport(micStream?.getAudioTracks?.()[0], navigator.userAgent));
+    }
     return true;
   };
 

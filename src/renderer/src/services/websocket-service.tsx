@@ -6,6 +6,8 @@ import { ModelInfo } from '@/context/live2d-config-context';
 import { HistoryInfo } from '@/context/websocket-context';
 import { ConfigFile } from '@/context/character-config-context';
 import { toaster } from '@/components/ui/toaster';
+import { helperMic } from '@/services/helper-mic';
+import { audioManager } from '@/utils/audio-manager';
 import {
   ConnectionKeeper, serverReady, SocketLike, SocketState,
 } from '@/services/reconnect';
@@ -127,7 +129,12 @@ class WebSocketService {
    * there or goes away - nobody has to click "reconnect".
    */
   private keeper = new ConnectionKeeper({
-    createSocket: (url) => new WebSocket(url) as unknown as SocketLike,
+    createSocket: (url) => {
+      const socket = new WebSocket(url);
+      // Virgil's ear on the Mac sends its microphone as binary (OLV1-39).
+      socket.binaryType = 'arraybuffer';
+      return socket as unknown as SocketLike;
+    },
     ready: (url) => serverReady(url),
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
@@ -159,6 +166,11 @@ class WebSocketService {
   }
 
   private receive(data: unknown) {
+    if (typeof data !== 'string') {
+      // The only binary the server sends: the microphone from Virgil's ear (OLV1-39).
+      helperMic.feed(data);
+      return;
+    }
     try {
       const message = JSON.parse(data as string);
       this.messageSubject.next(message);
@@ -218,3 +230,9 @@ class WebSocketService {
 }
 
 export const wsService = WebSocketService.getInstance();
+
+// A sentence Virgil's ear on the Mac is playing aloud stops there too, whoever stopped it
+// on the page (OLV1-39). Set once here, where the one connection is.
+audioManager.setStopHook((audio) => {
+  if (audio.muted && helperMic.on) wsService.sendMessage({ type: 'helper-stop' });
+});

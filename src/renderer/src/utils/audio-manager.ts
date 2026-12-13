@@ -3,6 +3,18 @@
  * This ensures all components share the same audio reference
  */
 class AudioManager {
+  /** Told of every stop before the sentence is let go: Virgil's ear on the Mac, which may
+   * be playing it aloud, stops too (OLV1-39). Set once, by websocket-service. */
+  private stopHook: ((audio: HTMLAudioElement) => void) | null = null;
+
+  /** Sets the hook; the returned function clears it only if it is still this one. */
+  setStopHook(hook: ((audio: HTMLAudioElement) => void) | null): () => void {
+    this.stopHook = hook;
+    return () => {
+      if (this.stopHook === hook) this.stopHook = null;
+    };
+  }
+
   private currentAudio: HTMLAudioElement | null = null;
   private currentModel: any | null = null;
 
@@ -27,6 +39,12 @@ class AudioManager {
       console.log('[AudioManager] Stopping current audio and lip sync');
       const audio = this.currentAudio;
       
+      try {
+        this.stopHook?.(audio);
+      } catch (error) {
+        console.warn('[AudioManager] The stop hook failed:', error);
+      }
+
       // Stop audio playback
       audio.pause();
       audio.src = '';

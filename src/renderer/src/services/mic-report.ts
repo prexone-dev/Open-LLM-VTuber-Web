@@ -18,6 +18,9 @@ export interface MicReport {
   sample_rate: number | null;
   channel_count: number | null;
   browser: string;
+  /** 'virgil-ear' when the page listens through Virgil's ear on the Mac (OLV1-39) and opened
+   * no microphone of its own; absent for the browser's microphone. */
+  source?: 'virgil-ear';
 }
 
 /** The browser's family from its user agent: the order matters, every one claims Safari. */

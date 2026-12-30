@@ -273,8 +273,9 @@ export const useAudioTask = () => {
           cleanup();
         });
 
-        audio.addEventListener('error', (error) => {
-          console.error("Audio playback error:", error);
+        audio.addEventListener('error', () => {
+          // Not the event: the console would keep its element, and with it the audio (OLV1-37).
+          console.error("Audio playback error:", audio.error?.code, audio.error?.message);
           cleanup();
         });
 

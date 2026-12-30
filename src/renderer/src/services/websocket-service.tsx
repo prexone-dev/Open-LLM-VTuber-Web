@@ -7,6 +7,7 @@ import { HistoryInfo } from '@/context/websocket-context';
 import { ConfigFile } from '@/context/character-config-context';
 import { toaster } from '@/components/ui/toaster';
 import { helperMic } from '@/services/helper-mic';
+import { forLog } from '@/services/message-log';
 import { audioManager } from '@/utils/audio-manager';
 import {
   ConnectionKeeper, serverReady, SocketLike, SocketState,
@@ -199,7 +200,7 @@ class WebSocketService {
     if (socket && socket.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify(message));
     } else {
-      console.warn('WebSocket is not open. Unable to send message:', message);
+      console.warn('WebSocket is not open. Unable to send message:', forLog(message));
       toaster.create({
         title: getTranslation()('error.websocketNotOpen'),
         type: 'error',

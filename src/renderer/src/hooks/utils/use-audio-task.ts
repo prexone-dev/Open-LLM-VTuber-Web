@@ -1,7 +1,7 @@
 /* eslint-disable func-names */
 /* eslint-disable no-underscore-dangle */
 /* eslint-disable @typescript-eslint/ban-ts-comment */
-import { useRef, useEffect, useCallback } from 'react';
+import { useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAiState } from '@/context/ai-state-context';
 import { useSubtitle } from '@/context/subtitle-context';
@@ -37,7 +37,7 @@ interface AudioTaskOptions {
  */
 export const useAudioTask = () => {
   const { t } = useTranslation();
-  const { aiState, backendSynthComplete, setBackendSynthComplete } = useAiState();
+  const { aiState } = useAiState();
   const { setSubtitleText } = useSubtitle();
   const { appendResponse, appendAIMessage } = useChatHistory();
   const { sendMessage } = useWebSocket();
@@ -292,27 +292,6 @@ export const useAudioTask = () => {
       resolve();
     }
   });
-
-  // Handle backend synthesis completion
-  useEffect(() => {
-    let isMounted = true;
-
-    const handleComplete = async () => {
-      await audioTaskQueue.waitForCompletion();
-      if (isMounted && backendSynthComplete) {
-        stopCurrentAudioAndLipSync();
-        // Virgil (OLV1-33): counts only - how much was said while his tab was hidden.
-        sendMessage({ type: "frontend-playback-complete", hidden_tab: hiddenPlay.take() });
-        setBackendSynthComplete(false);
-      }
-    };
-
-    handleComplete();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [backendSynthComplete, sendMessage, setBackendSynthComplete, stopCurrentAudioAndLipSync]);
 
   /**
    * Add a new audio task to the queue

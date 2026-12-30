@@ -128,7 +128,7 @@ interface VADState {
   noteVoiceIdState: (state: { active?: unknown; virgilKnown?: unknown }) => void;
 
   /** The server answered an early voice check that was not his (`voice-probe-done`). */
-  noteVoiceProbeDone: () => void;
+  noteVoiceProbeDone: (echo?: boolean) => void;
 }
 
 export interface VoiceIdState {
@@ -342,8 +342,9 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
     },
     [],
   );
-  // Not his, or not judged: the next check of the stretch may go (2026-11-06).
-  const noteVoiceProbeDone = useCallback(() => probeRef.current.answered(), []);
+  // Not his, or not judged: the next check of the stretch may go (2026-11-06). Heard as Virgil's
+  // own echo: the stretch's checks start over (OLV7-62, 2026-12-18).
+  const noteVoiceProbeDone = useCallback((echo = false) => probeRef.current.answered(echo), []);
 
   const noteVoiceIdState = useCallback(
     (state: { active?: unknown; virgilKnown?: unknown }) => {
@@ -495,7 +496,7 @@ export function VADProvider({ children }: { children: React.ReactNode }) {
         console.log(check.again
           ? 'Sending the latest of his speech for another voice check'
           : 'Sending the start of his speech for an early voice check');
-        sendVoiceProbeRef.current(check.samples, check.again);
+        sendVoiceProbeRef.current(check.samples, check.again, check.fresh);
       }
       // Held back as an echo but now loud enough to be him: cut Virgil off at once, not
       // when the sentence ends (architecture review, 2026-10-12).

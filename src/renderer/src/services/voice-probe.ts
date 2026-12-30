@@ -38,8 +38,22 @@ export const PROBE_WINDOW_SECONDS = 3.0;
 export const PROBE_WINDOW_SAMPLES = Math.round(PROBE_WINDOW_SECONDS * PROBE_SAMPLE_RATE);
 
 /** The most checks after the first for one stretch: ten seconds of talk. Past that it is not
- * him cutting in (a television, a visitor), and his finished stretch is judged as before. */
+ * him cutting in (a television, a visitor), and his finished stretch is judged as before.
+ * A stretch the server calls Virgil's own echo starts its count over (below). */
 export const PROBE_MAX_AGAIN = 10;
+
+// A stretch of Virgil's own echo (Virgil OLV7-62, 2026-12-18). On 2026-12-11 the mic heard
+// Virgil's echo through most of a long reply, so the detector kept one stretch open for all of
+// it: the ten checks after the first were spent on echo in its first eleven seconds, and the
+// server stops listening for his words after two later checks in a row heard as Virgil's own
+// (`conversation_handler.ECHO_ONLY_CHECKS_HEARD`). Speech of his at 12 or 18 seconds was never
+// checked. Now the server says when a check completes such a run (`voice-probe-done` with
+// `echo`), and the page starts the stretch's count of checks over, its next check carrying
+// `fresh` so the server starts its own count of echo over too. The window of the latest
+// speech and the time since the last check run on untouched: speech heard while the server
+// was judging the last check is still in the next one (review, 2026-12-18). It stays one
+// stretch of the detector's and its checks stay later checks, so the turn sent when the
+// stretch ends is unchanged and a refusal is still counted once per stretch on the server.
 
 /** An answer not back after this much more speech is taken as lost, so one dropped message
  * never stops the checks for the rest of the stretch. */
@@ -47,10 +61,12 @@ export const PROBE_ANSWER_LOST_SECONDS = 3.0;
 
 export const PROBE_ANSWER_LOST_SAMPLES = Math.round(PROBE_ANSWER_LOST_SECONDS * PROBE_SAMPLE_RATE);
 
-/** One check to send: the samples, and whether it is one after the first of its stretch. */
+/** One check to send: the samples, whether it is one after the first of its stretch, and
+ * whether it is the first since the server called the stretch Virgil's own echo. */
 export interface ProbeCheck {
   samples: Float32Array;
   again: boolean;
+  fresh: boolean;
 }
 
 /**
@@ -90,6 +106,9 @@ export class VoiceProbe {
   /** The server said it is his: this stretch is a turn of his, as without voice ID. */
   confirmed = false;
 
+  /** The server called the stretch so far Virgil's own echo: the next check says so. */
+  private fresh = false;
+
   start(armed: boolean): void {
     this.frames = [];
     this.gathered = 0;
@@ -97,9 +116,7 @@ export class VoiceProbe {
     this.armed = armed;
     this.sent = false;
     this.confirmed = false;
-    this.recent = [];
-    this.recentSamples = 0;
-    this.sinceSent = 0;
+    this.forgetRecent();
     this.awaiting = false;
     this.agains = 0;
   }
@@ -110,9 +127,7 @@ export class VoiceProbe {
     this.gathered = 0;
     this.ready = null;
     this.armed = false;
-    this.recent = [];
-    this.recentSamples = 0;
-    this.sinceSent = 0;
+    this.forgetRecent();
   }
 
   /**
@@ -159,16 +174,33 @@ export class VoiceProbe {
     return this.went(this.latest(), true);
   }
 
-  /** The server answered the check that is out. */
-  answered(): void {
+  /**
+   * The server answered the check that is out. `echo`: that check completed a run heard as
+   * Virgil's own words, so the stretch's checks start over (see `PROBE_MAX_AGAIN`). Ignored
+   * once his voice is confirmed, or for a stretch that is not being checked.
+   */
+  answered(echo = false): void {
     this.awaiting = false;
+    if (!echo || !this.armed || !this.sent || this.confirmed) return;
+    this.agains = 0;
+    this.fresh = true;
+  }
+
+  /** The latest speech and the time since the last check: a stretch's, gone with it. */
+  private forgetRecent(): void {
+    this.recent = [];
+    this.recentSamples = 0;
+    this.sinceSent = 0;
+    this.fresh = false;
   }
 
   private went(samples: Float32Array, again: boolean): ProbeCheck {
+    const fresh = this.fresh;
     this.sent = true;
     this.awaiting = true;
     this.sinceSent = 0;
-    return { samples, again };
+    this.fresh = false;
+    return { samples, again, fresh };
   }
 
   private keepRecent(copy: Float32Array): void {

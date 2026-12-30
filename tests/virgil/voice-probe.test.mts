@@ -211,3 +211,119 @@ test('the page sends what he heard exactly when the server did not stop the repl
 test('a server that does not say whether it stopped is taken to have stopped it', () => {
   assert.equal(VoiceProbe.pageRecordsTheCut({}), false);
 });
+
+// 2026-12-11 (Virgil OLV7-62): the mic heard Virgil's echo through a long reply, one stretch held
+// it all, and its ten later checks were spent in the first eleven seconds - his speech at 12 or
+// 18 seconds was never checked. The server now says when a check completes a run heard as
+// Virgil's own words, and the stretch's checks start over.
+
+/** Feed frames until the probe gives a check back, without answering the last one first. */
+function feedUnanswered(probe: VoiceProbe, limit = 500) {
+  for (let n = 1; n <= limit; n += 1) {
+    const check = probe.add(frame(1000 + n));
+    if (check) return { frames: n, check };
+  }
+  return { frames: -1, check: null };
+}
+
+test('a stretch heard as Virgil\'s echo is checked for as long as it runs, not only ten more times', () => {
+  const probe = new VoiceProbe();
+  probe.start(true);
+  feedUntilSent(probe);
+  let sent = 1;
+  // Twenty-five seconds and more of one stretch: every third check is answered as echo.
+  for (let n = 1; n <= 3 * PROBE_MAX_AGAIN; n += 1) {
+    const { out } = feedUntilSent(probe);
+    assert.notEqual(out, null, `check ${n + 1} was not sent`);
+    sent += 1;
+    if (n % 3 === 0) probe.answered(true);
+  }
+  assert.ok(sent > PROBE_MAX_AGAIN + 1);
+});
+
+test('after an echo answer the next check is a marked later one, at the usual pace', () => {
+  const probe = new VoiceProbe();
+  probe.start(true);
+  feedUntilSent(probe);
+  feedUntilSent(probe);
+  probe.answered(true);
+  const { frames, check } = feedUnanswered(probe);
+  assert.equal(frames, Math.ceil(PROBE_AGAIN_SAMPLES / FRAME));
+  assert.equal(check!.again, true);
+  assert.equal(check!.fresh, true);
+  // And the one after it is an ordinary later check again.
+  probe.answered();
+  const next = feedUnanswered(probe);
+  assert.equal(next.frames, Math.ceil(PROBE_AGAIN_SAMPLES / FRAME));
+  assert.equal(next.check!.fresh, false);
+});
+
+test('speech heard while the server judged the echo check is in the next check', () => {
+  // Review, 2026-12-18: emptying the window on the echo answer dropped what he said in the
+  // time the server took to answer, and a short phrase there was never checked.
+  const probe = new VoiceProbe();
+  probe.start(true);
+  feedUntilSent(probe);
+  feedUntilSent(probe);
+  const GAP = 7777;
+  for (let n = 0; n < 10; n += 1) assert.equal(probe.add(frame(GAP)), null);
+  probe.answered(true);
+  const { check } = feedUnanswered(probe);
+  assert.equal(check!.fresh, true);
+  assert.ok(check!.samples.includes(GAP), 'the speech heard before the answer was dropped');
+});
+
+test('an echo answer restarts the count, so the stretch is checked past the cap of ten', () => {
+  const probe = new VoiceProbe();
+  probe.start(true);
+  feedUntilSent(probe);
+  for (let n = 0; n < PROBE_MAX_AGAIN; n += 1) feedUntilSent(probe);
+  assert.equal(feedUntilSent(probe).out, null);
+  probe.answered(true);
+  const { check } = feedUnanswered(probe);
+  assert.notEqual(check, null);
+  assert.equal(check!.fresh, true);
+});
+
+test('no check is marked fresh without an echo answer', () => {
+  const probe = new VoiceProbe();
+  probe.start(true);
+  probe.answered();
+  for (let n = 0; n <= PROBE_MAX_AGAIN; n += 1) {
+    const { check } = feedUnanswered(probe);
+    assert.equal(check!.fresh, false);
+    probe.answered();
+  }
+});
+
+test('an echo answer changes nothing once his voice is confirmed, before anything went, or unarmed', () => {
+  const confirmed = new VoiceProbe();
+  confirmed.start(true);
+  feedUntilSent(confirmed);
+  assert.equal(confirmed.verdict(true), true);
+  confirmed.answered(true);
+  assert.equal(feedUntilSent(confirmed).out, null);
+
+  const early = new VoiceProbe();
+  early.start(true);
+  early.answered(true);
+  const first = feedUnanswered(early);
+  assert.equal(first.check!.again, false);
+  assert.equal(first.check!.fresh, false);
+
+  const unarmed = new VoiceProbe();
+  unarmed.start(false);
+  unarmed.answered(true);
+  assert.equal(feedUntilSent(unarmed).out, null);
+});
+
+test('a new stretch after an echo answer starts from its own first check, not fresh', () => {
+  const probe = new VoiceProbe();
+  probe.start(true);
+  feedUntilSent(probe);
+  probe.answered(true);
+  probe.start(true);
+  const { check } = feedUnanswered(probe);
+  assert.equal(check!.again, false);
+  assert.equal(check!.fresh, false);
+});

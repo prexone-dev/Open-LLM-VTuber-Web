@@ -325,7 +325,8 @@ function WebSocketHandler({ children }: { children: React.ReactNode }) {
         break;
       case 'voice-probe-done':
         // An early voice check that was not his is answered: the next may go (Virgil, 2026-11-06).
-        noteVoiceProbeDone();
+        // `echo`: it completed a run heard as Virgil's own words; the checks start over (OLV7-62).
+        noteVoiceProbeDone((message as { echo?: unknown }).echo === true);
         break;
       case 'interrupt-signal':
         // Handle forwarded interrupt

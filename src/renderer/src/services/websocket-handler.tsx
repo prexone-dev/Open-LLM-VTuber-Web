@@ -22,6 +22,7 @@ import { useGroup } from '@/context/group-context';
 import { useInterrupt } from '@/hooks/utils/use-interrupt';
 import { useBrowser } from '@/context/browser-context';
 import { lacksModel } from '@/services/reconnect';
+import { useTurnEnd } from '@/hooks/utils/use-turn-end';
 import { hiddenPlay } from '@/services/hidden-play';
 import { pageLocation, usableFromHere } from '@/services/server-address';
 import { helperMic } from '@/services/helper-mic';
@@ -43,6 +44,8 @@ function WebSocketHandler({ children }: { children: React.ReactNode }) {
   const { setSubtitleText } = useSubtitle();
   const { clearResponse, setForceNewMessage, appendHumanMessage, appendOrUpdateToolCallMessage } = useChatHistory();
   const { addAudioTask } = useAudioTask();
+  // The one place that tells the server a turn finished playing (OLV1-33).
+  useTurnEnd();
   const bgUrlContext = useBgUrl();
   const { confUid, setConfName, setConfUid, setConfigFiles } = useConfig();
   const [pendingModelInfo, setPendingModelInfo] = useState<ModelInfo | undefined>(undefined);

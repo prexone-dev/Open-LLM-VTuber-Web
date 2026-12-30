@@ -26,6 +26,7 @@ import { useTurnEnd } from '@/hooks/utils/use-turn-end';
 import { hiddenPlay } from '@/services/hidden-play';
 import { pageLocation, usableFromHere } from '@/services/server-address';
 import { helperMic } from '@/services/helper-mic';
+import { forLog } from '@/services/message-log';
 
 /** How many sessions in a row may come up without a model before the page stops leaving them. */
 const MAX_MODEL_RETRIES = 3;
@@ -114,7 +115,7 @@ function WebSocketHandler({ children }: { children: React.ReactNode }) {
   }, [setAiState, clearResponse, setForceNewMessage, startMic, stopMic]);
 
   const handleWebSocketMessage = useCallback((message: MessageEvent) => {
-    console.log('Received message from server:', message);
+    console.log('Received message from server:', forLog(message));
     switch (message.type) {
       case 'control':
         if (message.text) {
@@ -323,7 +324,7 @@ function WebSocketHandler({ children }: { children: React.ReactNode }) {
         break;
       case 'mic-helper':
         // Virgil's ear on the Mac serves this page, or stopped (OLV1-39).
-        console.log('Virgil ear:', message);
+        console.log('Virgil ear:', forLog(message));
         helperMic.note(message as { on?: unknown; rate?: unknown });
         break;
       case 'voice-probe-done':
@@ -355,7 +356,7 @@ function WebSocketHandler({ children }: { children: React.ReactNode }) {
             timestamp: message.timestamp || new Date().toISOString(),
           });
         } else {
-          console.warn('Received incomplete tool_call_status message:', message);
+          console.warn('Received incomplete tool_call_status message:', forLog(message));
         }
         break;
       default:

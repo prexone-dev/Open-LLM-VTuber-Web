@@ -6,6 +6,7 @@ import { useCamera } from '@/context/camera-context';
 import { useScreenCaptureContext } from '@/context/screen-capture-context';
 import { toaster } from "@/components/ui/toaster";
 import { frameSize } from '@/services/camera-frame';
+import { forLog } from '@/services/message-log';
 import {
   IMAGE_COMPRESSION_QUALITY_KEY,
   DEFAULT_IMAGE_COMPRESSION_QUALITY,
@@ -124,7 +125,7 @@ export function useMediaCapture() {
       }
     }
 
-    console.log("images: ", images);
+    console.log("images: ", forLog(images));
 
     return images;
   }, [cameraStream, screenStream, captureFrame]);

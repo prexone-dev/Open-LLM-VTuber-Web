@@ -13,6 +13,7 @@ import { LAppPal } from './lapppal';
 import { LAppTextureManager } from './lapptexturemanager';
 import { LAppView } from './lappview';
 import { canvas, gl } from './lappglmanager';
+import { FrameLoop } from './frame-loop';
 
 export let s_instance: LAppDelegate | null = null;
 export let frameBuffer: WebGLFramebuffer | null = null;
@@ -148,6 +149,8 @@ export class LAppDelegate {
    * 解放する。
    */
   public release(): void {
+    this._frameLoop.stop();
+
     this._textureManager!.release();
     this._textureManager = null;
 
@@ -168,7 +171,8 @@ export class LAppDelegate {
   public run(): void {
     // メインループ
     // 主循环
-    const loop = (): void => {
+    // One loop only: running again (a change of model) replaces it.
+    this._frameLoop.start((): void => {
       // インスタンスの有無の確認
       // 检查实例是否存在
       if (s_instance == null) {
@@ -179,7 +183,6 @@ export class LAppDelegate {
       if (LAppDefine.ENABLE_LIMITED_FRAME_RATE) {
         LAppPal.updateTime(false);
         if (LAppPal.getDeltaTime() < 1 / LAppDefine.LIMITED_FRAME_RATE) {
-          requestAnimationFrame(loop);
           return;
         }
       }
@@ -212,12 +215,7 @@ export class LAppDelegate {
 
       // 描画更新
       this._view!.render();
-
-      // ループのために再帰呼び出し
-      // 递归调用以进行循环
-      requestAnimationFrame(loop);
-    };
-    loop();
+    });
   }
 
   /**
@@ -348,6 +346,7 @@ export class LAppDelegate {
   }
 
   _cubismOption: Option; // Cubism SDK Option
+  private readonly _frameLoop = new FrameLoop();
   _view: LAppView | null; // View情報  // 视图信息
   _captured: boolean; // クリックしているか // 是否点击
   _mouseX: number; // マウスX座標 // 鼠标X坐标
